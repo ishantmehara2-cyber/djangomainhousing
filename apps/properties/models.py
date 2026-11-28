@@ -1,5 +1,6 @@
 from django.db import models
 from django.conf import settings
+from django.utils.text import slugify
 from apps.locations.models import City, Locality, SubLocality
 from apps.core.validators import validate_file_size_5mb, validate_image_file
 
@@ -255,9 +256,26 @@ class PropertyAmenity(models.Model):
         db_table = 'property_amenities'
         unique_together = ('property', 'amenity')
 
+def property_media_upload_path(instance, filename):
+    """
+    Generates dynamic upload path for property media:
+    property_media/<property_title_slug>/<filename>
+    Example: property_media/bunglow/photo.jpg
+    """
+    folder_name = "general"
+    if hasattr(instance, 'property') and instance.property:
+        if getattr(instance.property, 'title', None):
+            folder_name = slugify(instance.property.title) or "property"
+        elif getattr(instance.property, 'id', None):
+            folder_name = f"property_{instance.property.id}"
+    elif getattr(instance, 'property_id', None):
+        folder_name = f"property_{instance.property_id}"
+
+    return f"property_media/{folder_name}/{filename}"
+
 class PropertyMedia(models.Model):
     property = models.ForeignKey(Property, on_delete=models.CASCADE, related_name='media')
-    file = models.FileField(upload_to='property_media/', validators=[validate_file_size_5mb])
+    file = models.FileField(upload_to=property_media_upload_path, validators=[validate_file_size_5mb])
     media_type = models.CharField(max_length=20, choices=MediaTypeChoices.choices, default=MediaTypeChoices.IMAGE)
     caption = models.CharField(max_length=255, null=True, blank=True)
     display_order = models.IntegerField(default=0)

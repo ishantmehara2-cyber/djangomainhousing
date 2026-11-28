@@ -6,6 +6,9 @@ from apps.core.views import (
     help_centre_view, support_ticket_list_view, create_support_ticket_view, support_ticket_detail_view,
     health_check_view, robots_txt_view, sitemap_view, maintenance_view
 )
+from apps.core.storage_api_views import (
+    storage_providers_view, storage_upload_view, storage_transfer_view, storage_download_view
+)
 from apps.brokers.views import brokers_list_view
 from apps.projects.views import projects_list_view, project_detail_view
 
@@ -35,6 +38,10 @@ urlpatterns = [
     path('projects/<slug:slug>/', project_detail_view, name='project-detail'),
 
     path('api/health/', health_check_view, name='health-check'),
+    path('api/storage/providers/', storage_providers_view, name='storage-providers'),
+    path('api/storage/upload/', storage_upload_view, name='storage-upload'),
+    path('api/storage/transfer/', storage_transfer_view, name='storage-transfer'),
+    path('api/storage/download/', storage_download_view, name='storage-download'),
     path('robots.txt', robots_txt_view, name='robots-txt'),
     path('sitemap.xml', sitemap_view, name='sitemap-xml'),
     path('maintenance/', maintenance_view, name='maintenance'),

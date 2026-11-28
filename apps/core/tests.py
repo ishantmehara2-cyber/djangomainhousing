@@ -107,3 +107,84 @@ class Phase15CoreAndSupportTestCase(TestCase):
         }, follow=True)
         self.assertEqual(response.status_code, 200)
         self.assertTrue(self.property.reports.exists())
+
+
+class MultiStorageWrapperTestCase(TestCase):
+    def test_s3_wrapper_methods(self):
+        from apps.core.services.storage.s3_wrapper import S3StorageWrapper
+        wrapper = S3StorageWrapper()
+        self.assertFalse(wrapper.file_exists('non_existent_file.jpg'))
+        self.assertIn('test_photo.jpg', wrapper.get_url('test_photo.jpg'))
+
+    def test_s3_media_storage_class(self):
+        from apps.core.storages import S3MediaStorage
+        storage = S3MediaStorage()
+        self.assertEqual(storage.location, 'media')
+        self.assertFalse(storage.file_overwrite)
+
+    def test_google_drive_and_alfresco_wrappers(self):
+        from apps.core.services.storage.google_drive_wrapper import GoogleDriveStorageWrapper
+        from apps.core.services.storage.alfresco_wrapper import AlfrescoStorageWrapper
+
+        gdrive = GoogleDriveStorageWrapper()
+        path_gd = gdrive.upload_file(b"test file content", "docs/agreement.pdf")
+        self.assertTrue(path_gd.startswith("gdrive://"))
+        self.assertTrue(gdrive.file_exists(path_gd))
+
+        alfresco = AlfrescoStorageWrapper()
+        path_alf = alfresco.upload_file(b"test file content", "docs/agreement.pdf")
+        self.assertTrue(path_alf.startswith("alfresco://"))
+        self.assertTrue(alfresco.file_exists(path_alf))
+
+    def test_local_storage_wrapper(self):
+        from apps.core.services.storage.local_wrapper import LocalStorageWrapper
+        from django.core.files.base import ContentFile
+        local = LocalStorageWrapper()
+        path = local.upload_file(ContentFile(b"local storage content"), "test_local.txt")
+        self.assertTrue(local.file_exists(path))
+        self.assertEqual(local.download_file(path), b"local storage content")
+        self.assertTrue(local.delete_file(path))
+
+    def test_storage_manager_and_transfer(self):
+        from apps.core.services.storage.storage_manager import storage_manager
+        local_w = storage_manager.get_wrapper('local')
+        s3_w = storage_manager.get_wrapper('s3')
+        gd_w = storage_manager.get_wrapper('google_drive')
+        alf_w = storage_manager.get_wrapper('alfresco')
+
+        self.assertIsNotNone(local_w)
+        self.assertIsNotNone(s3_w)
+        self.assertIsNotNone(gd_w)
+        self.assertIsNotNone(alf_w)
+
+        # Create a local file and transfer to Google Drive & S3
+        from django.core.files.base import ContentFile
+        local_path = local_w.upload_file(ContentFile(b"local property doc content"), "transfers/doc_local.pdf")
+
+        # Transfer local -> S3
+        res_s3 = storage_manager.transfer_file(local_path, source_provider='local', target_provider='s3')
+        self.assertTrue(res_s3['success'])
+        self.assertEqual(res_s3['source_provider'], 'local')
+        self.assertEqual(res_s3['target_provider'], 's3')
+
+        # Transfer local -> Google Drive
+        res_gd = storage_manager.transfer_file(local_path, source_provider='local', target_provider='google_drive')
+        self.assertTrue(res_gd['success'])
+        self.assertEqual(res_gd['target_provider'], 'google_drive')
+        self.assertIsNotNone(gd_w)
+        self.assertIsNotNone(alf_w)
+
+        # Create a dummy file in S3/default storage
+        from django.core.files.base import ContentFile
+        s3_path = s3_w.upload_file(ContentFile(b"sample property document bytes"), "transfers/doc.pdf")
+
+        # Test inter-storage transfer from S3 to Google Drive
+        res_gd = storage_manager.transfer_file(s3_path, source_provider='s3', target_provider='google_drive')
+        self.assertTrue(res_gd['success'])
+        self.assertEqual(res_gd['source_provider'], 's3')
+        self.assertEqual(res_gd['target_provider'], 'google_drive')
+
+        # Test inter-storage transfer from S3 to Alfresco
+        res_alf = storage_manager.transfer_file(s3_path, source_provider='s3', target_provider='alfresco')
+        self.assertTrue(res_alf['success'])
+        self.assertEqual(res_alf['target_provider'], 'alfresco')

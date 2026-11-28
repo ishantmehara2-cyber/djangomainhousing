@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     # Third-party apps
     'rest_framework',
     'corsheaders',
+    'storages',
 
     # Local apps
     'apps.core.apps.CoreConfig',
@@ -129,8 +130,66 @@ STATIC_URL = '/static/'
 STATICFILES_DIRS = [os.path.join(BASE_DIR, 'static')]
 STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')
 
-MEDIA_URL = '/media/'
-MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
+# AWS S3 / S3-Compatible Server Configuration Wrapper
+USE_S3 = os.getenv('USE_S3', 'True').lower() in ('true', '1', 't')
+DEFAULT_STORAGE_PROVIDER = os.getenv('DEFAULT_STORAGE_PROVIDER', 's3')
+
+AWS_ACCESS_KEY_ID = os.getenv('AWS_ACCESS_KEY_ID', '')
+AWS_SECRET_ACCESS_KEY = os.getenv('AWS_SECRET_ACCESS_KEY', '')
+AWS_STORAGE_BUCKET_NAME = os.getenv('AWS_STORAGE_BUCKET_NAME', '')
+AWS_S3_REGION_NAME = os.getenv('AWS_S3_REGION_NAME', 'ap-south-1')
+AWS_S3_ENDPOINT_URL = os.getenv('AWS_S3_ENDPOINT_URL', None)
+if not AWS_S3_ENDPOINT_URL or 'your_s3_endpoint' in AWS_S3_ENDPOINT_URL:
+    AWS_S3_ENDPOINT_URL = None
+AWS_S3_CUSTOM_DOMAIN = os.getenv('AWS_S3_CUSTOM_DOMAIN', None)
+AWS_S3_FILE_OVERWRITE = False
+AWS_DEFAULT_ACL = None
+
+has_real_s3_creds = (
+    USE_S3
+    and bool(AWS_STORAGE_BUCKET_NAME) and AWS_STORAGE_BUCKET_NAME != 'your_bucket_name'
+    and bool(AWS_ACCESS_KEY_ID) and AWS_ACCESS_KEY_ID != 'your_access_key'
+    and bool(AWS_SECRET_ACCESS_KEY) and AWS_SECRET_ACCESS_KEY != 'your_secret_key'
+)
+
+if has_real_s3_creds:
+    s3_options = {
+        "bucket_name": AWS_STORAGE_BUCKET_NAME,
+        "region_name": AWS_S3_REGION_NAME,
+        "endpoint_url": AWS_S3_ENDPOINT_URL,
+        "custom_domain": AWS_S3_CUSTOM_DOMAIN,
+        "file_overwrite": AWS_S3_FILE_OVERWRITE,
+    }
+    if AWS_ACCESS_KEY_ID and AWS_ACCESS_KEY_ID != 'your_access_key':
+        s3_options["access_key"] = AWS_ACCESS_KEY_ID
+    if AWS_SECRET_ACCESS_KEY and AWS_SECRET_ACCESS_KEY != 'your_secret_key':
+        s3_options["secret_key"] = AWS_SECRET_ACCESS_KEY
+
+    STORAGES = {
+        "default": {
+            "BACKEND": "apps.core.storages.S3MediaStorage",
+            "OPTIONS": s3_options,
+        },
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        },
+    }
+
+    if AWS_S3_CUSTOM_DOMAIN:
+        MEDIA_URL = f"https://{AWS_S3_CUSTOM_DOMAIN}/media/"
+    else:
+        MEDIA_URL = f"https://{AWS_STORAGE_BUCKET_NAME}.s3.{AWS_S3_REGION_NAME}.amazonaws.com/media/"
+else:
+    STORAGES = {
+        "default": {
+            "BACKEND": "django.core.files.storage.FileSystemStorage",
+        },
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        },
+    }
+    MEDIA_URL = '/media/'
+    MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 

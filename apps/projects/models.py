@@ -1,7 +1,24 @@
 from django.db import models
 from django.conf import settings
+from django.utils.text import slugify
 from apps.locations.models import City, Locality
 from apps.properties.models import VerificationStateChoices, MediaTypeChoices
+
+def project_media_upload_path(instance, filename):
+    """
+    Generates dynamic upload path for project media:
+    project_media/<project_name_slug>/<filename>
+    """
+    folder_name = "general"
+    if hasattr(instance, 'project') and instance.project:
+        if getattr(instance.project, 'name', None):
+            folder_name = slugify(instance.project.name) or "project"
+        elif getattr(instance.project, 'id', None):
+            folder_name = f"project_{instance.project.id}"
+    elif getattr(instance, 'project_id', None):
+        folder_name = f"project_{instance.project_id}"
+
+    return f"project_media/{folder_name}/{filename}"
 
 class DeveloperOrganization(models.Model):
     company_name = models.CharField(max_length=255)
@@ -44,7 +61,7 @@ class Project(models.Model):
 
 class ProjectMedia(models.Model):
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='media')
-    file = models.FileField(upload_to='project_media/')
+    file = models.FileField(upload_to=project_media_upload_path)
     media_type = models.CharField(max_length=20, choices=MediaTypeChoices.choices, default=MediaTypeChoices.IMAGE)
 
     class Meta:

@@ -331,7 +331,8 @@ def post_property_view(request):
                 )
                 created_media.append(media_obj)
             except Exception as e:
-                messages.warning(request, f"Image '{img.name}' validation error: {e}")
+                logger.error(f"Failed to save property image '{img.name}' for property {prop.id}: {e}")
+                messages.error(request, f"Failed to upload image '{img.name}' to S3: {e}")
 
         # Main Thumbnail Selection (MODULE 6)
         if created_media:
@@ -493,7 +494,8 @@ def edit_property_view(request, slug):
                 )
                 newly_created.append(m_obj)
             except Exception as e:
-                messages.warning(request, f"Image '{img.name}' validation error: {e}")
+                logger.error(f"Failed to save property image '{img.name}' for property {property_item.id}: {e}")
+                messages.error(request, f"Failed to upload image '{img.name}' to S3: {e}")
 
         # If property had no thumbnail set, set to first available
         if not property_item.thumbnail_media:

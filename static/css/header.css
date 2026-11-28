@@ -104,13 +104,14 @@
     color: #ffffff;
     font-size: 12px;
     font-weight: 800;
-    padding: 8px 14px;
+    padding: 8px 16px;
     border-radius: 10px;
     text-decoration: none;
     transition: background-color 0.2s ease, transform 0.1s ease;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    justify-content: center;
+    white-space: nowrap;
     box-shadow: 0 2px 4px rgba(224, 36, 36, 0.2);
 }
 .btn-post-property:hover {
