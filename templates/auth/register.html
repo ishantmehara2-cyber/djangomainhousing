@@ -105,21 +105,30 @@
 
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
-                        <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">State *</label>
+                        <label for="id_business_state" class="block text-[10px] font-bold text-gray-500 uppercase mb-1">State *</label>
                         {{ form.business_state }}
                         {% if form.business_state.errors %}
                             <p class="text-red-600 text-[11px] font-semibold mt-1">{{ form.business_state.errors.0 }}</p>
                         {% endif %}
                     </div>
                     <div>
-                        <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">City *</label>
+                        <div class="flex items-center justify-between mb-1">
+                            <label for="id_business_city" class="block text-[10px] font-bold text-gray-500 uppercase">City *</label>
+                            <span id="cityLoadingIndicator" class="hidden text-[10px] font-bold text-brand-primary animate-pulse flex items-center space-x-1">
+                                <svg class="animate-spin h-3 w-3 text-brand-primary" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                </svg>
+                                <span>Loading...</span>
+                            </span>
+                        </div>
                         {{ form.business_city }}
                         {% if form.business_city.errors %}
                             <p class="text-red-600 text-[11px] font-semibold mt-1">{{ form.business_city.errors.0 }}</p>
                         {% endif %}
                     </div>
                     <div>
-                        <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Locality</label>
+                        <label for="id_business_locality" class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Locality</label>
                         {{ form.business_locality }}
                         {% if form.business_locality.errors %}
                             <p class="text-red-600 text-[11px] font-semibold mt-1">{{ form.business_locality.errors.0 }}</p>
@@ -312,6 +321,70 @@ function validateFileSize(input) {
 }
 
 document.addEventListener('DOMContentLoaded', function() {
+    // DYNAMIC STATE AND CITY DROPDOWN HANDLER
+    const stateSelect = document.getElementById('id_business_state');
+    const citySelect = document.getElementById('id_business_city');
+    const cityLoadingIndicator = document.getElementById('cityLoadingIndicator');
+
+    if (stateSelect && citySelect) {
+        function loadCitiesForState(stateName, initialCityToSelect = null) {
+            if (!stateName) {
+                citySelect.disabled = true;
+                citySelect.innerHTML = '<option value="">Select State First</option>';
+                if (cityLoadingIndicator) cityLoadingIndicator.classList.add('hidden');
+                return;
+            }
+
+            citySelect.disabled = true;
+            citySelect.innerHTML = '<option value="">Loading cities...</option>';
+            if (cityLoadingIndicator) cityLoadingIndicator.classList.remove('hidden');
+
+            fetch(`/api/locations/cities/?state=${encodeURIComponent(stateName)}`)
+                .then(response => {
+                    if (!response.ok) throw new Error('Failed to fetch cities');
+                    return response.json();
+                })
+                .then(data => {
+                    const cities = data.cities || data.results || [];
+                    if (cityLoadingIndicator) cityLoadingIndicator.classList.add('hidden');
+
+                    if (cities.length === 0) {
+                        citySelect.disabled = true;
+                        citySelect.innerHTML = '<option value="">No cities available</option>';
+                    } else {
+                        citySelect.disabled = false;
+                        let optionsHtml = '<option value="">Select City</option>';
+                        cities.forEach(city => {
+                            const selectedAttr = (initialCityToSelect && (city.name.toLowerCase() === initialCityToSelect.toLowerCase())) ? 'selected' : '';
+                            optionsHtml += `<option value="${city.name}" ${selectedAttr}>${city.name}</option>`;
+                        });
+                        citySelect.innerHTML = optionsHtml;
+                    }
+                })
+                .catch(err => {
+                    console.error('Error fetching cities:', err);
+                    if (cityLoadingIndicator) cityLoadingIndicator.classList.add('hidden');
+                    citySelect.disabled = true;
+                    citySelect.innerHTML = '<option value="">Error loading cities</option>';
+                });
+        }
+
+        stateSelect.addEventListener('change', function() {
+            const selectedState = this.value;
+            citySelect.value = '';
+            loadCitiesForState(selectedState);
+        });
+
+        const currentSelectedState = stateSelect.value;
+        const currentSelectedCity = "{{ form.business_city.value|default:''|escapejs }}";
+
+        if (currentSelectedState) {
+            loadCitiesForState(currentSelectedState, currentSelectedCity);
+        } else {
+            citySelect.disabled = true;
+            citySelect.innerHTML = '<option value="">Select State First</option>';
+        }
+    }
     const modal = document.getElementById('docAssistanceModal');
     const openBtn = document.getElementById('openDocAssistanceModalBtn');
     const closeBtn = document.getElementById('closeDocAssistanceModalBtn');

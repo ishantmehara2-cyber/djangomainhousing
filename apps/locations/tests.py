@@ -154,3 +154,19 @@ class LocationSystemTestCase(TestCase):
         call_command('seed_maharashtra_districts')
         mh = State.objects.get(state_code='MH')
         self.assertEqual(District.objects.filter(state=mh, is_active=True).count(), 36)
+
+    def test_16_api_localities_and_sub_localities_by_district(self):
+        dist = District.objects.first()
+        if dist:
+            res = self.client.get(f'/api/locations/localities/?district_id={dist.id}')
+            self.assertEqual(res.status_code, 200)
+            data = res.json()
+            self.assertIn('localities', data)
+            self.assertGreater(len(data['localities']), 0)
+            loc_id = data['localities'][0]['id']
+
+            res_sub = self.client.get(f'/api/locations/sub-localities/?locality_id={loc_id}')
+            self.assertEqual(res_sub.status_code, 200)
+            sub_data = res_sub.json()
+            self.assertIn('sub_localities', sub_data)
+            self.assertGreater(len(sub_data['sub_localities']), 0)

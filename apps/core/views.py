@@ -15,9 +15,22 @@ def home_view(request):
     popular_cities = City.objects.filter(is_active=True, is_popular=True).select_related('state')[:8]
     top_localities = Locality.objects.select_related('city')[:8]
 
-    featured_properties = Property.objects.filter(listing_state='ACTIVE')\
+    # Prioritize active featured properties that have uploaded cover images
+    featured_qs = Property.objects.filter(listing_state='ACTIVE', is_featured=True)\
         .select_related('city', 'locality', 'property_type', 'owner')\
-        .prefetch_related('media')[:6]
+        .prefetch_related('media')
+
+    featured_with_media = [p for p in featured_qs if p.thumbnail_media or p.media.exists()][:6]
+
+    if not featured_with_media:
+        all_active = Property.objects.filter(listing_state='ACTIVE')\
+            .select_related('city', 'locality', 'property_type', 'owner')\
+            .prefetch_related('media')
+        featured_with_media = [p for p in all_active if p.thumbnail_media or p.media.exists()][:6]
+        if not featured_with_media:
+            featured_with_media = list(all_active[:6])
+
+    featured_properties = featured_with_media
 
     buy_properties = Property.objects.filter(listing_state='ACTIVE', listing_purpose=ListingPurposeChoices.BUY)\
         .select_related('city', 'locality', 'property_type')\

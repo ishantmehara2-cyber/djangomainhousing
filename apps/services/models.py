@@ -248,6 +248,8 @@ class RentalAgreementRequest(models.Model):
     estimated_charge = models.DecimalField(max_digits=10, decimal_places=2, default=499.00)
     status = models.CharField(max_length=30, choices=RentalAgreementStatus.choices, default=RentalAgreementStatus.PENDING)
     notes = models.TextField(null=True, blank=True)
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='approved_rental_agreements')
+    approved_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

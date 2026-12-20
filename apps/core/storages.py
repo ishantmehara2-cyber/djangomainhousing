@@ -12,6 +12,7 @@ class S3MediaStorage(S3Storage):
     location = 'media'
     file_overwrite = False
     default_acl = None
+    querystring_auth = False
 
 
 class S3StaticStorage(S3Storage):

@@ -20,6 +20,7 @@ from apps.properties.api_views import (
     api_admin_property_fields_reorder,
     api_admin_property_field_options,
 )
+from apps.properties.integration_views import crm_property_receive_api
 
 app_name = 'properties'
 
@@ -46,4 +47,8 @@ urlpatterns = [
     path('api/admin/property-fields/<int:pk>/status', api_admin_property_field_status, name='api-admin-property-field-status'),
     path('api/admin/property-fields/reorder', api_admin_property_fields_reorder, name='api-admin-property-fields-reorder'),
     path('api/admin/property-fields/<int:pk>/options', api_admin_property_field_options, name='api-admin-property-field-options'),
+
+    # External CRM Inbound Property Sync API
+    path('api/integrations/crm/properties/', crm_property_receive_api, name='api-crm-properties'),
+    path('api/integrations/crm/properties', crm_property_receive_api),
 ]

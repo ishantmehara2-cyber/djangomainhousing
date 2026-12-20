@@ -85,3 +85,41 @@ def send_document_assistance_otp_email(name, recipient_email, otp_code):
     }
     return send_housing_email(subject, 'emails/document_assistance_otp.html', context, recipient_email)
 
+
+def send_rental_agreement_approval_email(agreement_req):
+    if not agreement_req.email:
+        return 0
+    subject = f"Rental Agreement Request #{agreement_req.reference_number} Approved | The Home First"
+    context = {
+        'agreement': agreement_req,
+        'approval_date': timezone.now().strftime("%d %B %Y, %I:%M %p"),
+    }
+    try:
+        return send_housing_email(subject, 'emails/rental_agreement_approval.html', context, agreement_req.email)
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).error(f"Failed to send rental agreement approval email to {agreement_req.email}: {e}")
+        return 0
+
+
+def send_provider_approval_email(provider, approved=True):
+    if not provider.email:
+        return 0
+    if approved:
+        subject = f"Service Provider Application Approved – {provider.business_name} | The Home First"
+        template = 'emails/provider_approval.html'
+    else:
+        subject = f"Service Provider Application Status Update – {provider.business_name} | The Home First"
+        template = 'emails/provider_rejection.html'
+
+    context = {
+        'provider': provider,
+        'update_date': timezone.now().strftime("%d %B %Y, %I:%M %p"),
+    }
+    try:
+        return send_housing_email(subject, template, context, provider.email)
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).error(f"Failed to send provider status email to {provider.email}: {e}")
+        return 0
+

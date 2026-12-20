@@ -2,10 +2,11 @@
     <div>
         <div class="property-card-media">
             {% if prop.get_main_thumbnail_url %}
-                <img src="{{ prop.get_main_thumbnail_url }}" alt="{{ prop.title }}" class="property-card-img" loading="lazy">
+                <img src="{{ prop.get_main_thumbnail_url }}" alt="{{ prop.title|escape }}" onerror="this.onerror=null; this.src='/static/images/placeholder-property.jpg';" class="property-card-img" loading="lazy">
             {% else %}
-                <div class="w-full h-full flex items-center justify-center text-gray-400 text-xs font-bold bg-gray-100">
-                    No Image Available
+                <div class="w-full h-48 bg-gray-100/90 border-b border-gray-200 flex flex-col items-center justify-center text-gray-400 p-4 text-center">
+                    <span class="text-3xl mb-1">🏠</span>
+                    <span class="text-xs font-bold text-gray-500">No Image Uploaded</span>
                 </div>
             {% endif %}
             <span class="absolute top-3 left-3 badge-purpose px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider">

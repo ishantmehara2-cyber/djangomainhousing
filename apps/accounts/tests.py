@@ -2,10 +2,11 @@ from django.test import TestCase, Client
 from django.urls import reverse
 from django.contrib.auth import get_user_model
 from django.core import mail
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 from datetime import timedelta
 
-from apps.accounts.models import RoleChoices, UserStatusChoices
+from apps.accounts.models import RoleChoices, UserStatusChoices, PartnerDocumentTypeChoices
 from apps.accounts.forms import UserRegistrationForm
 from apps.locations.models import State, City, Locality
 from apps.properties.models import Property, PropertyType, ListingPurposeChoices, ListingStateChoices
@@ -387,4 +388,245 @@ class DocumentsPendingAssistanceFormTestCase(TestCase):
         self.assertIn("Apex Real Estate Services", sent_email.body)
         self.assertIn("Pune", sent_email.body)
         self.assertIn("Need assistance with Gumasta and GST registration.", sent_email.body)
+
+
+class StateCityDropdownTestCase(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        from apps.locations.models import Country, State, District, City
+        self.india, _ = Country.objects.get_or_create(iso_code='IN', defaults={'name': 'India'})
+        self.maharashtra, _ = State.objects.get_or_create(name='Maharashtra', defaults={'code': 'MH', 'country': self.india})
+        self.bihar, _ = State.objects.get_or_create(name='Bihar', defaults={'code': 'BR', 'country': self.india})
+
+        self.thane_dist, _ = District.objects.get_or_create(state=self.maharashtra, name='Thane')
+        self.mumbai_dist, _ = District.objects.get_or_create(state=self.maharashtra, name='Mumbai')
+        self.patna_dist, _ = District.objects.get_or_create(state=self.bihar, name='Patna')
+
+        self.thane_city, _ = City.objects.get_or_create(state=self.maharashtra, district=self.thane_dist, name='Thane', defaults={'slug': 'thane'})
+        self.mumbai_city, _ = City.objects.get_or_create(state=self.maharashtra, district=self.mumbai_dist, name='Mumbai', defaults={'slug': 'mumbai'})
+        self.patna_city, _ = City.objects.get_or_create(state=self.bihar, district=self.patna_dist, name='Patna', defaults={'slug': 'patna'})
+
+        self.admin_user = User.objects.create_superuser(
+            username='admin@housing.local',
+            email='admin@housing.local',
+            password='AdminPassword123!',
+            role=RoleChoices.ADMIN
+        )
+
+    def test_01_register_page_renders_state_and_city_dropdowns(self):
+        res = self.client.get(reverse('accounts:register'))
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, 'id_business_state')
+        self.assertContains(res, 'id_business_city')
+        self.assertContains(res, 'Select State First')
+        self.assertContains(res, 'Maharashtra')
+
+    def test_02_api_cities_list_returns_cities_for_state(self):
+        res = self.client.get(f"/api/locations/cities/?state=Maharashtra")
+        self.assertEqual(res.status_code, 200)
+        json_data = res.json()
+        cities = [c['name'] for c in json_data.get('cities', [])]
+        self.assertIn('Thane', cities)
+        self.assertIn('Mumbai', cities)
+        self.assertNotIn('Patna', cities)
+
+    def test_03_registration_success_with_valid_state_and_city(self):
+        doc_file = SimpleUploadedFile("gumasta.pdf", b"%PDF-1.4 dummy content", content_type="application/pdf")
+        post_data = {
+            'first_name': 'Agent',
+            'last_name': 'Thane',
+            'email': 'agent.thane@example.com',
+            'phone': '9876500001',
+            'password': 'Password123!',
+            'confirm_password': 'Password123!',
+            'role': RoleChoices.PARTNER,
+            'agency_name': 'Thane Properties',
+            'business_address': 'Shop 1, Main Road, Thane West',
+            'business_state': 'Maharashtra',
+            'business_city': 'Thane',
+            'business_pincode': '400601',
+            'declaration_accepted': True,
+            'doc_category_1': PartnerDocumentTypeChoices.GUMASTA,
+            'doc_file_1': doc_file,
+        }
+        res = self.client.post(reverse('accounts:register'), post_data)
+        self.assertEqual(res.status_code, 302)
+        self.assertEqual(res.url, reverse('accounts:verify_otp'))
+
+        otp_obj, otp_code = EmailOTP.generate_otp('agent.thane@example.com', purpose=OTPPurposeChoices.REGISTER, bypass_cooldown=True)
+        verify_res = self.client.post(reverse('accounts:verify_otp'), {'otp': otp_code})
+        self.assertEqual(verify_res.status_code, 302)
+
+        user = User.objects.filter(email='agent.thane@example.com').first()
+        self.assertIsNotNone(user)
+        self.assertEqual(user.business_state, 'Maharashtra')
+        self.assertEqual(user.business_city, 'Thane')
+
+    def test_04_registration_rejected_missing_state(self):
+        doc_file = SimpleUploadedFile("gumasta.pdf", b"%PDF-1.4 dummy content", content_type="application/pdf")
+        post_data = {
+            'first_name': 'Agent',
+            'last_name': 'NoState',
+            'email': 'agent.nostate@example.com',
+            'phone': '9876500002',
+            'password': 'Password123!',
+            'confirm_password': 'Password123!',
+            'role': RoleChoices.PARTNER,
+            'business_address': 'Some Address',
+            'business_state': '',
+            'business_city': 'Thane',
+            'business_pincode': '400601',
+            'declaration_accepted': True,
+            'doc_file_1': doc_file,
+        }
+        res = self.client.post(reverse('accounts:register'), post_data)
+        self.assertEqual(res.status_code, 200)
+        self.assertIn('Please select a State.', res.content.decode())
+
+    def test_05_registration_rejected_missing_city(self):
+        doc_file = SimpleUploadedFile("gumasta.pdf", b"%PDF-1.4 dummy content", content_type="application/pdf")
+        post_data = {
+            'first_name': 'Agent',
+            'last_name': 'NoCity',
+            'email': 'agent.nocity@example.com',
+            'phone': '9876500003',
+            'password': 'Password123!',
+            'confirm_password': 'Password123!',
+            'role': RoleChoices.PARTNER,
+            'business_address': 'Some Address',
+            'business_state': 'Maharashtra',
+            'business_city': '',
+            'business_pincode': '400601',
+            'declaration_accepted': True,
+            'doc_file_1': doc_file,
+        }
+        res = self.client.post(reverse('accounts:register'), post_data)
+        self.assertEqual(res.status_code, 200)
+        self.assertIn('Please select a City.', res.content.decode())
+
+    def test_06_registration_rejected_invalid_city_for_state(self):
+        doc_file = SimpleUploadedFile("gumasta.pdf", b"%PDF-1.4 dummy content", content_type="application/pdf")
+        post_data = {
+            'first_name': 'Agent',
+            'last_name': 'Mismatch',
+            'email': 'agent.mismatch@example.com',
+            'phone': '9876500004',
+            'password': 'Password123!',
+            'confirm_password': 'Password123!',
+            'role': RoleChoices.PARTNER,
+            'business_address': 'Some Address',
+            'business_state': 'Maharashtra',
+            'business_city': 'Patna',  # Patna belongs to Bihar, not Maharashtra
+            'business_pincode': '400601',
+            'declaration_accepted': True,
+            'doc_file_1': doc_file,
+        }
+        res = self.client.post(reverse('accounts:register'), post_data)
+        self.assertEqual(res.status_code, 200)
+        self.assertIn('Selected city does not belong to the selected state.', res.content.decode())
+
+    def test_07_admin_panel_displays_state_and_city(self):
+        user = User.objects.create_user(
+            username='partner.test@example.com',
+            email='partner.test@example.com',
+            password='Password123!',
+            role=RoleChoices.PARTNER,
+            business_state='Maharashtra',
+            business_city='Thane'
+        )
+        self.client.force_login(self.admin_user)
+
+        res = self.client.get(reverse('accounts:admin_partner_applications') + "?q=Thane")
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, 'Thane')
+
+
+class PostPropertyPermissionTestCase(TestCase):
+    def setUp(self):
+        from apps.accounts.permissions import can_post_property
+        self.can_post_property = can_post_property
+
+    def test_01_logged_out_cannot_post(self):
+        can_post, _ = self.can_post_property(None)
+        self.assertFalse(can_post)
+
+    def test_02_customer_cannot_post(self):
+        customer = User.objects.create_user(username='cust@housing.local', role=RoleChoices.CUSTOMER)
+        can_post, _ = self.can_post_property(customer)
+        self.assertFalse(can_post)
+
+    def test_03_pending_partner_cannot_post(self):
+        pending = User.objects.create_user(username='pending@housing.local', role=RoleChoices.PARTNER, partner_approval_status='PENDING')
+        can_post, _ = self.can_post_property(pending)
+        self.assertFalse(can_post)
+
+    def test_04_rejected_partner_cannot_post(self):
+        rejected = User.objects.create_user(username='rejected@housing.local', role=RoleChoices.PARTNER, partner_approval_status='REJECTED')
+        can_post, _ = self.can_post_property(rejected)
+        self.assertFalse(can_post)
+
+    def test_05_suspended_partner_cannot_post(self):
+        suspended = User.objects.create_user(username='suspended@housing.local', role=RoleChoices.PARTNER, partner_approval_status='APPROVED', status='SUSPENDED', is_active=False)
+        can_post, _ = self.can_post_property(suspended)
+        self.assertFalse(can_post)
+
+    def test_06_approved_active_partner_can_post(self):
+        approved = User.objects.create_user(username='approved@housing.local', role=RoleChoices.PARTNER, partner_approval_status='APPROVED', status='ACTIVE', is_active=True)
+        can_post, _ = self.can_post_property(approved)
+        self.assertTrue(can_post)
+
+    def test_07_approved_inactive_partner_cannot_post(self):
+        inactive_approved = User.objects.create_user(username='inactive@housing.local', role=RoleChoices.PARTNER, partner_approval_status='APPROVED', is_active=False)
+        can_post, _ = self.can_post_property(inactive_approved)
+        self.assertFalse(can_post)
+
+
+class PartnerDocumentUploadTestCase(TestCase):
+    def setUp(self):
+        from apps.accounts.models import PartnerDocument
+        self.partner = User.objects.create_user(
+            username='docupload_partner@housing.local',
+            email='docupload_partner@housing.local',
+            password='Password123!',
+            role=RoleChoices.PARTNER,
+            partner_approval_status='ADDITIONAL_DOCS_REQUIRED'
+        )
+
+    def test_upload_valid_document_success(self):
+        self.client.login(username='docupload_partner@housing.local', password='Password123!')
+        doc_file = SimpleUploadedFile("gumasta_cert.pdf", b"%PDF-1.4 sample content", content_type="application/pdf")
+        res = self.client.post(reverse('accounts:partner_upload_document'), {
+            'document_type': PartnerDocumentTypeChoices.GUMASTA,
+            'document_file': doc_file
+        })
+        self.assertEqual(res.status_code, 302)
+        self.partner.refresh_from_db()
+        self.assertEqual(self.partner.partner_approval_status, 'UNDER_VERIFICATION')
+        self.assertEqual(self.partner.partner_documents.count(), 1)
+        doc = self.partner.partner_documents.first()
+        self.assertEqual(doc.document_type, PartnerDocumentTypeChoices.GUMASTA)
+
+    def test_upload_oversized_document_rejected(self):
+        self.client.login(username='docupload_partner@housing.local', password='Password123!')
+        # 6 MB file
+        large_content = b"0" * (6 * 1024 * 1024)
+        doc_file = SimpleUploadedFile("large_file.pdf", large_content, content_type="application/pdf")
+        res = self.client.post(reverse('accounts:partner_upload_document'), {
+            'document_type': PartnerDocumentTypeChoices.GUMASTA,
+            'document_file': doc_file
+        })
+        self.assertEqual(res.status_code, 302)
+        self.assertEqual(self.partner.partner_documents.count(), 0)
+
+    def test_upload_unsupported_format_rejected(self):
+        self.client.login(username='docupload_partner@housing.local', password='Password123!')
+        doc_file = SimpleUploadedFile("malware.exe", b"executable content", content_type="application/x-msdownload")
+        res = self.client.post(reverse('accounts:partner_upload_document'), {
+            'document_type': PartnerDocumentTypeChoices.GUMASTA,
+            'document_file': doc_file
+        })
+        self.assertEqual(res.status_code, 302)
+        self.assertEqual(self.partner.partner_documents.count(), 0)
+
 

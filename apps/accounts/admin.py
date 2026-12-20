@@ -1,5 +1,7 @@
+from django import forms
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
+from django.contrib.auth.forms import UserChangeForm
 from apps.accounts.models import (
     User,
     PartnerDocument,
@@ -8,14 +10,43 @@ from apps.accounts.models import (
     DocumentsPendingLeadStatusHistory
 )
 
+class CustomUserChangeForm(UserChangeForm):
+    password = forms.CharField(
+        label="Password",
+        required=False,
+        widget=forms.PasswordInput(attrs={'placeholder': 'Leave blank to keep current password'}),
+        help_text="Enter a new password here to update and hash it automatically. (Leave blank to keep current password)."
+    )
+
+    def save(self, commit=True):
+        user = super().save(commit=False)
+        password = self.cleaned_data.get("password")
+        if password:
+            user.set_password(password)
+        if commit:
+            user.save()
+        return user
+
+
 @admin.register(User)
 class CustomUserAdmin(UserAdmin):
-    list_display = ('username', 'email', 'phone', 'role', 'status', 'is_staff')
-    list_filter = ('role', 'status', 'is_staff', 'is_active')
-    search_fields = ('username', 'email', 'phone')
+    form = CustomUserChangeForm
+    list_display = ('username', 'email', 'phone', 'role', 'business_state', 'business_city', 'partner_approval_status', 'status', 'is_staff')
+    list_filter = ('role', 'partner_approval_status', 'business_state', 'business_city', 'status', 'is_staff', 'is_active')
+    search_fields = ('username', 'email', 'phone', 'agency_name', 'business_state', 'business_city')
     fieldsets = UserAdmin.fieldsets + (
         ('Additional Info', {'fields': ('phone', 'role', 'status', 'email_verified', 'phone_verified', 'avatar', 'agency_name', 'bio')}),
+        ('Real Estate Partner Details', {'fields': ('business_address', 'business_state', 'business_city', 'business_locality', 'business_pincode', 'partner_approval_status', 'partner_rejection_reason', 'declaration_accepted', 'declaration_accepted_at')}),
     )
+    actions = ['reset_passwords_to_default']
+
+    @admin.action(description='Reset passwords of selected users to AdminPassword123!')
+    def reset_passwords_to_default(self, request, queryset):
+        count = queryset.count()
+        for user in queryset:
+            user.set_password('AdminPassword123!')
+            user.save()
+        self.message_user(request, f"Successfully reset passwords for {count} user(s) to 'AdminPassword123!'.")
 
 @admin.register(PartnerDocument)
 class PartnerDocumentAdmin(admin.ModelAdmin):

@@ -1,8 +1,9 @@
 import math
 import csv
+import os
 from datetime import timedelta
 from django.shortcuts import render, redirect, get_object_or_404
-from django.http import HttpResponse, JsonResponse, Http404
+from django.http import HttpResponse, JsonResponse, Http404, FileResponse
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth import get_user_model
@@ -15,6 +16,7 @@ from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
 from apps.accounts.permissions import admin_required
 from apps.locations.models import State, City, Locality
 from apps.core.validators import validate_file_size_5mb
+from apps.services.email_service import send_rental_agreement_approval_email, send_provider_approval_email
 from apps.services.models import (
     BankPartner,
     BankCategoryChoices,
@@ -257,8 +259,35 @@ def rental_agreement_detail_view(request, ref_num):
 
 @login_required
 @admin_required
+@login_required
+@admin_required
 def admin_rental_agreements_view(request):
-    status_filter = request.GET.get('status', '')
+    if request.method == 'POST':
+        agreement_id = request.POST.get('agreement_id')
+        action = request.POST.get('action')
+        if agreement_id:
+            agreement = get_object_or_404(RentalAgreementRequest, id=agreement_id)
+            if action == 'approve':
+                if agreement.status != RentalAgreementStatus.COMPLETED:
+                    agreement.status = RentalAgreementStatus.COMPLETED
+                    agreement.approved_by = request.user
+                    agreement.approved_at = timezone.now()
+                    agreement.save()
+                    messages.success(request, "Rental agreement request approved successfully.")
+                    try:
+                        send_rental_agreement_approval_email(agreement)
+                    except Exception as e:
+                        import logging
+                        logging.getLogger(__name__).error(f"Failed to send rental agreement approval email: {e}")
+                else:
+                    messages.info(request, "Rental agreement request is already approved.")
+            elif action == 'cancel':
+                agreement.status = RentalAgreementStatus.CANCELLED
+                agreement.save()
+                messages.warning(request, f"Rental agreement request #{agreement.reference_number} cancelled.")
+        return redirect('services:admin-rental-agreements')
+
+    status_filter = request.GET.get('status', '').strip()
     agreements = RentalAgreementRequest.objects.all()
     if status_filter:
         agreements = agreements.filter(status=status_filter)
@@ -1052,3 +1081,125 @@ def service_provider_dashboard_view(request):
         'assignments': assignments,
     }
     return render(request, 'services/provider_dashboard.html', context)
+
+
+@login_required
+@admin_required
+def admin_service_provider_requests_view(request):
+    """
+    Admin portal view to review, filter, search, and manage Service Provider applications.
+    """
+    status_filter = request.GET.get('status', '').strip()
+    query = request.GET.get('q', '').strip()
+
+    providers = ServiceProvider.objects.all().select_related('city', 'state', 'category').prefetch_related('categories', 'services')
+
+    if status_filter:
+        providers = providers.filter(approval_status=status_filter)
+    if query:
+        providers = providers.filter(
+            models.Q(business_name__icontains=query) |
+            models.Q(full_name__icontains=query) |
+            models.Q(mobile_number__icontains=query) |
+            models.Q(provider_id__icontains=query) |
+            models.Q(email__icontains=query)
+        )
+
+    total_count = ServiceProvider.objects.count()
+    pending_count = ServiceProvider.objects.filter(approval_status=ProviderApprovalStatusChoices.PENDING).count()
+    approved_count = ServiceProvider.objects.filter(approval_status=ProviderApprovalStatusChoices.APPROVED).count()
+    rejected_count = ServiceProvider.objects.filter(approval_status=ProviderApprovalStatusChoices.REJECTED).count()
+
+    paginator = Paginator(providers, 15)
+    page_number = request.GET.get('page')
+    page_obj = paginator.get_page(page_number)
+
+    context = {
+        'providers': page_obj,
+        'page_obj': page_obj,
+        'status_filter': status_filter,
+        'query': query,
+        'status_choices': ProviderApprovalStatusChoices.choices,
+        'total_count': total_count,
+        'pending_count': pending_count,
+        'approved_count': approved_count,
+        'rejected_count': rejected_count,
+    }
+    return render(request, 'services/admin_service_provider_requests.html', context)
+
+
+@login_required
+@admin_required
+def admin_service_provider_detail_view(request, pk):
+    """
+    Admin detail view for reviewing a specific Service Provider application and documents.
+    """
+    provider = get_object_or_404(ServiceProvider.objects.select_related('city', 'state', 'category').prefetch_related('categories', 'services', 'documents'), pk=pk)
+    documents = provider.documents.all()
+
+    if request.method == 'POST':
+        action = request.POST.get('action')
+        notes = request.POST.get('internal_notes', '').strip()
+        rejection_reason = request.POST.get('rejection_reason', '').strip()
+
+        if action == 'approve':
+            provider.approval_status = ProviderApprovalStatusChoices.APPROVED
+            provider.is_active = True
+            provider.is_published = True
+            provider.rejection_reason = ''
+            messages.success(request, f"Service Provider '{provider.business_name}' has been APPROVED successfully!")
+            try:
+                send_provider_approval_email(provider, approved=True)
+            except Exception as e:
+                import logging
+                logging.getLogger(__name__).error(f"Failed to send provider approval email: {e}")
+        elif action == 'reject':
+            provider.approval_status = ProviderApprovalStatusChoices.REJECTED
+            provider.is_active = False
+            provider.is_published = False
+            provider.rejection_reason = rejection_reason or "Application did not meet verification standards."
+            messages.warning(request, f"Service Provider application for '{provider.business_name}' was REJECTED.")
+            try:
+                send_provider_approval_email(provider, approved=False)
+            except Exception as e:
+                import logging
+                logging.getLogger(__name__).error(f"Failed to send provider rejection email: {e}")
+
+        if notes:
+            provider.internal_notes = notes
+
+        provider.save()
+        return redirect('services:admin-service-provider-detail', pk=provider.pk)
+
+    context = {
+        'provider': provider,
+        'documents': documents,
+        'status_choices': ProviderApprovalStatusChoices.choices,
+    }
+    return render(request, 'services/admin_service_provider_detail.html', context)
+
+
+@login_required
+@admin_required
+def admin_download_service_provider_document_view(request, doc_id):
+    """
+    Secure document preview/download view for service provider verification documents.
+    """
+    doc = get_object_or_404(ServiceProviderDocument, id=doc_id)
+    if not doc.file or not os.path.exists(doc.file.path):
+        raise Http404("Document file not found on server.")
+
+    response = FileResponse(open(doc.file.path, 'rb'))
+    ext = os.path.splitext(doc.file.name)[1].lower()
+    if ext == '.pdf':
+        response['Content-Type'] = 'application/pdf'
+        response['Content-Disposition'] = f'inline; filename="{doc.document_name or os.path.basename(doc.file.name)}"'
+    elif ext in ['.jpg', '.jpeg']:
+        response['Content-Type'] = 'image/jpeg'
+    elif ext == '.png':
+        response['Content-Type'] = 'image/png'
+    elif ext == '.webp':
+        response['Content-Type'] = 'image/webp'
+    else:
+        response['Content-Disposition'] = f'attachment; filename="{doc.document_name or os.path.basename(doc.file.name)}"'
+    return response

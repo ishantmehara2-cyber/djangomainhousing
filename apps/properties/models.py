@@ -183,6 +183,7 @@ class Property(models.Model):
 
     verification_state = models.CharField(max_length=20, choices=VerificationStateChoices.choices, default=VerificationStateChoices.UNVERIFIED)
     listing_state = models.CharField(max_length=20, choices=ListingStateChoices.choices, default=ListingStateChoices.DRAFT)
+    is_featured = models.BooleanField(default=False, db_index=True)
     completed_step = models.IntegerField(default=1)
     views_count = models.IntegerField(default=0)
     rejection_reason = models.TextField(null=True, blank=True)
@@ -340,3 +341,24 @@ class PropertyFormFieldOption(models.Model):
 
     def __str__(self):
         return f"{self.label} ({self.value})"
+
+
+class CRMPropertyMapping(models.Model):
+    """
+    Database mapping connecting internal THF Property records to external CRM IDs.
+    Enforces DB-level uniqueness constraint on external_crm_id for idempotent synchronization.
+    """
+    property = models.OneToOneField(Property, on_delete=models.CASCADE, related_name='crm_mapping')
+    external_crm_id = models.CharField(max_length=100, unique=True, db_index=True)
+    last_synced_at = models.DateTimeField(auto_now=True)
+    sync_status = models.CharField(max_length=20, default='SUCCESS')
+    last_error = models.TextField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'crm_property_mappings'
+        ordering = ['-last_synced_at']
+
+    def __str__(self):
+        return f"CRM #{self.external_crm_id} -> THF #{self.property_id}"

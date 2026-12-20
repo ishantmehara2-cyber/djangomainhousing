@@ -70,9 +70,21 @@
                             </td>
                             <td class="p-4 text-gray-500">{{ a.created_at|date:"M d, Y" }}</td>
                             <td class="p-4">
-                                <a href="{% url 'services:rental-agreement-detail' a.reference_number %}" class="bg-gray-900 text-white font-bold px-3 py-1.5 rounded-lg text-[11px] hover:bg-black">
-                                    View Order
-                                </a>
+                                <div class="flex items-center space-x-1.5">
+                                    <a href="{% url 'services:rental-agreement-detail' a.reference_number %}" class="bg-gray-900 text-white font-bold px-2.5 py-1.5 rounded-lg text-[11px] hover:bg-black transition" title="View Details">
+                                        View
+                                    </a>
+                                    {% if a.status != 'COMPLETED' %}
+                                        <form method="POST" class="inline">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="agreement_id" value="{{ a.id }}">
+                                            <input type="hidden" name="action" value="approve">
+                                            <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2.5 py-1.5 rounded-lg text-[11px] transition shadow-sm" title="Approve Agreement" onclick="return confirm('Approve rental agreement request #{{ a.reference_number }}?');">
+                                                ✓ Approve
+                                            </button>
+                                        </form>
+                                    {% endif %}
+                                </div>
                             </td>
                         </tr>
                         {% empty %}

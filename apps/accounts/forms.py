@@ -8,6 +8,40 @@ from apps.core.validators import validate_document_file, validate_file_size_5mb
 
 User = get_user_model()
 
+def get_all_state_choices():
+    from apps.locations.models import State
+    try:
+        states_qs = State.objects.filter(is_active=True).order_by('name').values_list('name', flat=True)
+        states = list(states_qs)
+    except Exception:
+        states = []
+
+    if not states:
+        states = [
+            "Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar",
+            "Chandigarh", "Chhattisgarh", "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Goa",
+            "Gujarat", "Haryana", "Himachal Pradesh", "Jammu and Kashmir", "Jharkhand", "Karnataka",
+            "Kerala", "Ladakh", "Lakshadweep", "Madhya Pradesh", "Maharashtra", "Manipur",
+            "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Puducherry", "Punjab", "Rajasthan",
+            "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal"
+        ]
+    return [('', 'Select State')] + [(s, s) for s in sorted(set(states))]
+
+
+def get_cities_for_state(state_name):
+    if not state_name or not str(state_name).strip():
+        return []
+    from apps.locations.models import State, City, District
+    state_obj = State.objects.filter(name__iexact=str(state_name).strip(), is_active=True).first()
+    city_names = set()
+    if state_obj:
+        cities = City.objects.filter(state=state_obj, is_active=True).values_list('name', flat=True)
+        districts = District.objects.filter(state=state_obj, is_active=True).values_list('name', flat=True)
+        city_names.update(cities)
+        city_names.update(districts)
+    return sorted(list(city_names))
+
+
 # Roles allowed for public user registration
 ALLOWED_REGISTRATION_ROLES = [
     (RoleChoices.PARTNER, 'Real Estate Partner'),
@@ -86,20 +120,29 @@ class UserRegistrationForm(forms.Form):
             'placeholder': 'Complete Business Address'
         })
     )
-    business_state = forms.CharField(
-        max_length=100,
+    business_state = forms.ChoiceField(
         required=True,
-        widget=forms.TextInput(attrs={
+        choices=[('', 'Select State')],
+        error_messages={
+            'required': 'Please select a State.',
+            'invalid_choice': 'Please select a valid State from the list.'
+        },
+        widget=forms.Select(attrs={
             'class': 'bg-gray-50 border border-gray-200 p-3 rounded-xl w-full text-xs font-bold text-gray-800 outline-none focus:border-brand-primary',
-            'placeholder': 'State'
+            'id': 'id_business_state'
         })
     )
-    business_city = forms.CharField(
-        max_length=100,
+    business_city = forms.ChoiceField(
         required=True,
-        widget=forms.TextInput(attrs={
-            'class': 'bg-gray-50 border border-gray-200 p-3 rounded-xl w-full text-xs font-bold text-gray-800 outline-none focus:border-brand-primary',
-            'placeholder': 'City'
+        choices=[('', 'Select State First')],
+        error_messages={
+            'required': 'Please select a City.',
+            'invalid_choice': 'Selected city does not belong to the selected state.'
+        },
+        widget=forms.Select(attrs={
+            'class': 'bg-gray-50 border border-gray-200 p-3 rounded-xl w-full text-xs font-bold text-gray-800 outline-none focus:border-brand-primary disabled:bg-gray-100 disabled:cursor-not-allowed',
+            'id': 'id_business_city',
+            'disabled': 'disabled'
         })
     )
     business_locality = forms.CharField(
@@ -127,6 +170,27 @@ class UserRegistrationForm(forms.Form):
             'id': 'id_declaration_accepted'
         })
     )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        state_choices = get_all_state_choices()
+        self.fields['business_state'].choices = state_choices
+
+        selected_state = None
+        if self.is_bound:
+            selected_state = self.data.get('business_state')
+        elif self.initial.get('business_state'):
+            selected_state = self.initial.get('business_state')
+
+        if selected_state:
+            cities = get_cities_for_state(selected_state)
+            if cities:
+                self.fields['business_city'].choices = [('', 'Select City')] + [(c, c) for c in cities]
+                self.fields['business_city'].widget.attrs.pop('disabled', None)
+            else:
+                self.fields['business_city'].choices = [('', 'No cities available')]
+        else:
+            self.fields['business_city'].choices = [('', 'Select State First')]
 
     def clean_email(self):
         email = self.cleaned_data.get('email', '').strip().lower()
@@ -168,6 +232,23 @@ class UserRegistrationForm(forms.Form):
                     validate_password(password, user=temp_user)
                 except ValidationError as err:
                     self.add_error('password', err)
+
+        business_state = cleaned_data.get('business_state')
+        business_city = cleaned_data.get('business_city')
+
+        if not business_state:
+            self.add_error('business_state', "Please select a State.")
+        if not business_city:
+            self.add_error('business_city', "Please select a City.")
+
+        if business_state and business_city:
+            valid_cities = get_cities_for_state(business_state)
+            if valid_cities:
+                valid_cities_lower = {c.strip().lower() for c in valid_cities}
+                if business_city.strip().lower() not in valid_cities_lower:
+                    self.add_error('business_city', "Selected city does not belong to the selected state.")
+            else:
+                self.add_error('business_city', f"No cities available for state {business_state}.")
 
         declaration_accepted = cleaned_data.get('declaration_accepted')
         if not declaration_accepted:

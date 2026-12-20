@@ -20,6 +20,9 @@ from apps.services.views import (
     submit_service_enquiry_view,
     register_service_provider_view,
     service_provider_dashboard_view,
+    admin_service_provider_requests_view,
+    admin_service_provider_detail_view,
+    admin_download_service_provider_document_view,
 )
 from apps.services.api_views import (
     api_public_banks_list,
@@ -54,6 +57,9 @@ urlpatterns = [
     path('dashboard/provider/', service_provider_dashboard_view, name='provider-dashboard'),
 
     # Admin Portal Views (under /admin-panel/)
+    path('admin-panel/service-provider-requests/', admin_service_provider_requests_view, name='admin-service-provider-requests'),
+    path('admin-panel/service-provider-requests/<int:pk>/', admin_service_provider_detail_view, name='admin-service-provider-detail'),
+    path('admin-panel/service-provider-requests/documents/<int:doc_id>/download/', admin_download_service_provider_document_view, name='admin-download-service-provider-document'),
     path('admin-panel/rental-agreements/', admin_rental_agreements_view, name='admin-rental-agreements'),
     path('admin-panel/banks/', admin_bank_management_view, name='admin-bank-management'),
     path('admin-panel/banks/add/', admin_add_bank_view, name='admin-add-bank'),

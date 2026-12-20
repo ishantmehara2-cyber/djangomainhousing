@@ -14,6 +14,9 @@ from django.conf import settings
 
 import datetime
 from django.db.models import Q
+from django.core.files.storage import default_storage
+from django.core.files import File
+from django.core.exceptions import ValidationError
 from apps.accounts.models import (
     RoleChoices,
     UserStatusChoices,
@@ -25,7 +28,7 @@ from apps.accounts.models import (
     DocumentsPendingLeadNote,
     DocumentsPendingLeadStatusHistory
 )
-from apps.services.models import EmailOTP, OTPPurposeChoices
+from apps.services.models import ServiceEnquiry, EmailOTP, OTPPurposeChoices
 from apps.services.email_service import send_document_assistance_otp_email
 from apps.core.services.central_notification_service import CentralNotificationService
 from apps.core.validators import MAX_UPLOAD_SIZE_BYTES, validate_file_size_5mb, validate_document_file
@@ -131,9 +134,6 @@ def register_view(request):
                     messages.error(request, "Real Estate Partner registration requires at least one government or business registration document (Gumasta, MSME, Udyam, or GST).")
                     return render(request, 'auth/register.html', {'form': form})
 
-                temp_dir = os.path.join(settings.MEDIA_ROOT, 'temp_partner_docs')
-                os.makedirs(temp_dir, exist_ok=True)
-
                 for doc_cat, file_obj in files_to_process:
                     if file_obj.size > MAX_UPLOAD_SIZE_BYTES:
                         size_mb = file_obj.size / (1024 * 1024)
@@ -145,15 +145,13 @@ def register_view(request):
                         messages.error(request, f"File '{file_obj.name}' has an unsupported file format '{ext}'. Allowed formats: PDF, JPG, JPEG, PNG, WEBP.")
                         return render(request, 'auth/register.html', {'form': form})
 
-                    unique_name = f"{uuid.uuid4().hex}{ext}"
-                    temp_file_path = os.path.join(temp_dir, unique_name)
-                    with open(temp_file_path, 'wb+') as destination:
-                        for chunk in file_obj.chunks():
-                            destination.write(chunk)
+                    unique_name = f"temp_{uuid.uuid4().hex}{ext}"
+                    temp_rel_path = f"temp_partner_docs/{unique_name}"
+                    saved_temp_path = default_storage.save(temp_rel_path, file_obj)
 
                     temp_docs.append({
                         'document_type': doc_cat,
-                        'temp_filename': unique_name,
+                        'storage_filename': saved_temp_path,
                         'original_filename': file_obj.name,
                         'file_size': file_obj.size,
                     })
@@ -250,23 +248,27 @@ def verify_otp_view(request):
                     status=UserStatusChoices.ACTIVE
                 )
 
-                target_dir = os.path.join(settings.MEDIA_ROOT, 'partner_docs')
-                os.makedirs(target_dir, exist_ok=True)
                 for doc in pending_data.get('temp_documents', []):
-                    temp_path = os.path.join(settings.MEDIA_ROOT, 'temp_partner_docs', doc['temp_filename'])
-                    if os.path.exists(temp_path):
-                        dest_filename = f"partner_{user.id}_{doc['temp_filename']}"
-                        dest_path = os.path.join(target_dir, dest_filename)
-                        os.rename(temp_path, dest_path)
-                        rel_path = f"partner_docs/{dest_filename}"
-                        PartnerDocument.objects.create(
-                            user=user,
-                            document_type=doc.get('document_type', PartnerDocumentTypeChoices.GUMASTA),
-                            file=rel_path,
-                            original_filename=doc.get('original_filename', dest_filename),
-                            file_size=doc.get('file_size', 0),
-                            verification_status=PartnerApprovalStatusChoices.PENDING
-                        )
+                    temp_storage_path = doc.get('storage_filename')
+                    if temp_storage_path and default_storage.exists(temp_storage_path):
+                        with default_storage.open(temp_storage_path, 'rb') as f:
+                            django_file = File(f, name=doc.get('original_filename'))
+                            final_filename = f"partner_{user.id}_{uuid.uuid4().hex}{os.path.splitext(doc.get('original_filename'))[1].lower()}"
+                            final_rel_path = f"partner_docs/{final_filename}"
+                            saved_final_path = default_storage.save(final_rel_path, django_file)
+
+                            PartnerDocument.objects.create(
+                                user=user,
+                                document_type=doc.get('document_type', PartnerDocumentTypeChoices.GUMASTA),
+                                file=saved_final_path,
+                                original_filename=doc.get('original_filename', final_filename),
+                                file_size=doc.get('file_size', 0),
+                                verification_status=PartnerApprovalStatusChoices.PENDING
+                            )
+                        try:
+                            default_storage.delete(temp_storage_path)
+                        except Exception:
+                            pass
 
                 login(request, user)
                 if 'pending_registration' in request.session:
@@ -865,6 +867,20 @@ def partner_dashboard_view(request):
 
     can_post, posting_msg = can_post_property(user)
 
+    service_enquiries = ServiceEnquiry.objects.filter(
+        Q(user=user) |
+        Q(email__iexact=user.email) |
+        Q(mobile_number=getattr(user, 'phone', ''))
+    ).select_related('city', 'state', 'service', 'category').order_by('-created_at')
+
+    enquiry_status_filter = request.GET.get('enquiry_status', '').strip()
+    if enquiry_status_filter == 'PENDING':
+        service_enquiries = service_enquiries.filter(status__in=['NEW', 'CONTACT_PENDING', 'CONTACTED', 'UNDER_REVIEW', 'PROVIDER_SEARCH'])
+    elif enquiry_status_filter == 'APPROVED':
+        service_enquiries = service_enquiries.filter(status__in=['PROVIDER_ASSIGNED', 'QUOTATION_PENDING', 'QUOTATION_SHARED', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED'])
+    elif enquiry_status_filter == 'REJECTED':
+        service_enquiries = service_enquiries.filter(status__in=['CANCELLED', 'CLOSED'])
+
     context = {
         'user': user,
         'properties': properties,
@@ -876,6 +892,8 @@ def partner_dashboard_view(request):
         'can_post_property': can_post,
         'posting_msg': posting_msg,
         'doc_types': PartnerDocumentTypeChoices.choices,
+        'service_enquiries': service_enquiries,
+        'enquiry_status_filter': enquiry_status_filter,
     }
     return render(request, 'dashboard/agent_dashboard.html', context)
 
@@ -909,14 +927,28 @@ def partner_upload_document_view(request):
         messages.error(request, f"Unsupported document format '{ext}'. Allowed formats: PDF, JPG, JPEG, PNG, WEBP.")
         return redirect('accounts:partner_dashboard')
 
-    PartnerDocument.objects.create(
-        user=user,
-        document_type=doc_type,
-        file=doc_file,
-        original_filename=doc_file.name,
-        file_size=doc_file.size,
-        verification_status=PartnerApprovalStatusChoices.PENDING
-    )
+    try:
+        final_filename = f"partner_{user.id}_{uuid.uuid4().hex}{ext}"
+        final_rel_path = f"partner_docs/{final_filename}"
+        saved_path = default_storage.save(final_rel_path, doc_file)
+
+        doc = PartnerDocument(
+            user=user,
+            document_type=doc_type,
+            file=saved_path,
+            original_filename=doc_file.name,
+            file_size=doc_file.size,
+            verification_status=PartnerApprovalStatusChoices.PENDING
+        )
+        doc.full_clean()
+        doc.save()
+    except ValidationError as ve:
+        error_msg = list(ve.messages)[0] if hasattr(ve, 'messages') else str(ve)
+        messages.error(request, error_msg)
+        return redirect('accounts:partner_dashboard')
+    except Exception as e:
+        messages.error(request, f"Error saving document file: {e}")
+        return redirect('accounts:partner_dashboard')
 
     if user.partner_approval_status in [PartnerApprovalStatusChoices.ADDITIONAL_DOCS_REQUIRED, PartnerApprovalStatusChoices.REJECTED]:
         user.partner_approval_status = PartnerApprovalStatusChoices.UNDER_VERIFICATION
@@ -933,6 +965,24 @@ def admin_partner_applications_view(request):
     Admin portal view to review, filter, and manage Real Estate Partner verification applications.
     """
     from django.db import models
+
+    if request.method == 'POST':
+        action = request.POST.get('action')
+        user_id = request.POST.get('user_id')
+        if user_id:
+            partner_user = get_object_or_404(User, id=user_id)
+            if action == 'approve':
+                partner_user.partner_approval_status = PartnerApprovalStatusChoices.APPROVED
+                partner_user.partner_rejection_reason = ''
+                partner_user.save()
+                messages.success(request, f"Real Estate Partner '{partner_user.get_full_name() or partner_user.email}' has been APPROVED!")
+            elif action == 'reject':
+                partner_user.partner_approval_status = PartnerApprovalStatusChoices.REJECTED
+                partner_user.partner_rejection_reason = "Application rejected by admin."
+                partner_user.save()
+                messages.warning(request, f"Real Estate Partner application for '{partner_user.email}' was REJECTED.")
+        return redirect('accounts:admin_partner_applications')
+
     status_filter = request.GET.get('status', '').strip()
     query = request.GET.get('q', '').strip()
 
@@ -946,7 +996,9 @@ def admin_partner_applications_view(request):
             models.Q(last_name__icontains=query) |
             models.Q(email__icontains=query) |
             models.Q(phone__icontains=query) |
-            models.Q(agency_name__icontains=query)
+            models.Q(agency_name__icontains=query) |
+            models.Q(business_state__icontains=query) |
+            models.Q(business_city__icontains=query)
         )
 
     partners = partners.order_by('-date_joined')

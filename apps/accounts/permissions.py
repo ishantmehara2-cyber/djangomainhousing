@@ -101,10 +101,12 @@ def can_post_property(user):
         return False, "Authentication required to post property listings."
     if user.is_superuser or user.is_staff or user.is_admin_role:
         return True, "Admin privilege granted."
+    if not user.is_active or getattr(user, 'status', 'ACTIVE') != 'ACTIVE':
+        return False, "Your account is inactive or suspended."
     if user.is_customer_account:
         return False, "Customer accounts are not permitted to post properties. Please register as a Real Estate Partner."
     if user.is_real_estate_partner:
-        status = getattr(user, 'partner_approval_status', 'PENDING')
+        status = getattr(user, 'partner_approval_status', None) or 'PENDING'
         if status == 'APPROVED':
             return True, "Approved Real Estate Partner."
         elif status == 'PENDING':

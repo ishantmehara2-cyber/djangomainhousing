@@ -1,3 +1,4 @@
+import logging
 from django.shortcuts import get_object_or_404, redirect
 from django.http import HttpResponse, Http404
 from django.template.loader import get_template
@@ -6,6 +7,8 @@ from django.utils.text import slugify
 from django.contrib import messages
 from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
 from django.utils import timezone
+
+logger = logging.getLogger(__name__)
 
 from apps.accounts.models import RoleChoices
 from apps.accounts.permissions import role_required, can_edit_property, user_has_role, can_post_property

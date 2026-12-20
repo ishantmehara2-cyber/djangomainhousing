@@ -236,6 +236,153 @@
             </div>
         {% endif %}
     </div>
+
+    <!-- Service Requests Section -->
+    <div class="space-y-4 pt-4 border-t border-gray-200">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <h2 class="text-lg font-black text-gray-900">Submitted Service Requests ({{ service_enquiries|length }})</h2>
+            <div class="flex flex-wrap gap-2 text-xs font-bold">
+                <a href="{% url 'accounts:partner_dashboard' %}" class="px-3 py-1.5 rounded-xl {% if not enquiry_status_filter %}bg-brand-primary text-white{% else %}bg-white text-gray-700 border{% endif %}">All</a>
+                <a href="{% url 'accounts:partner_dashboard' %}?enquiry_status=PENDING" class="px-3 py-1.5 rounded-xl {% if enquiry_status_filter == 'PENDING' %}bg-brand-primary text-white{% else %}bg-white text-gray-700 border{% endif %}">Pending</a>
+                <a href="{% url 'accounts:partner_dashboard' %}?enquiry_status=APPROVED" class="px-3 py-1.5 rounded-xl {% if enquiry_status_filter == 'APPROVED' %}bg-brand-primary text-white{% else %}bg-white text-gray-700 border{% endif %}">Approved</a>
+                <a href="{% url 'accounts:partner_dashboard' %}?enquiry_status=REJECTED" class="px-3 py-1.5 rounded-xl {% if enquiry_status_filter == 'REJECTED' %}bg-brand-primary text-white{% else %}bg-white text-gray-700 border{% endif %}">Rejected</a>
+            </div>
+        </div>
+
+        {% if service_enquiries %}
+            <div class="bg-white rounded-3xl border border-gray-200 overflow-hidden shadow-sm">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse text-xs">
+                        <thead>
+                            <tr class="bg-gray-50 border-b border-gray-200 text-[10px] font-extrabold text-gray-400 uppercase tracking-wider">
+                                <th class="p-4">Request ID</th>
+                                <th class="p-4">Service & Category</th>
+                                <th class="p-4">Applicant / Contact</th>
+                                <th class="p-4">City</th>
+                                <th class="p-4">Requirement</th>
+                                <th class="p-4">Submitted Date</th>
+                                <th class="p-4">Status</th>
+                                <th class="p-4 text-right">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100 font-semibold text-gray-800">
+                            {% for enq in service_enquiries %}
+                            <tr class="hover:bg-gray-50/50 transition">
+                                <td class="p-4 font-mono font-bold text-brand-primary">#{{ enq.enquiry_id }}</td>
+                                <td class="p-4">
+                                    <div class="font-bold text-gray-900">{{ enq.service_name_display }}</div>
+                                    <div class="text-[10px] text-gray-400">{{ enq.category_name }}</div>
+                                </td>
+                                <td class="p-4">
+                                    <div class="font-bold text-gray-900">{{ enq.full_name }}</div>
+                                    <div class="text-[10px] text-gray-500">{{ enq.mobile_number }} | {{ enq.email }}</div>
+                                </td>
+                                <td class="p-4 text-gray-600">{{ enq.city.name|default:enq.locality_name|default:"Not specified" }}</td>
+                                <td class="p-4 text-gray-700 max-w-xs truncate" title="{{ enq.requirement_description }}">{{ enq.requirement_description|truncatechars:35 }}</td>
+                                <td class="p-4 text-gray-500 text-[11px]">{{ enq.created_at|date:"M d, Y" }}</td>
+                                <td class="p-4">
+                                    {% if enq.status == 'COMPLETED' or enq.status == 'CONFIRMED' or enq.status == 'IN_PROGRESS' or enq.status == 'PROVIDER_ASSIGNED' %}
+                                        <span class="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full font-bold text-[10px]">Approved</span>
+                                    {% elif enq.status == 'CANCELLED' or enq.status == 'CLOSED' %}
+                                        <span class="px-2.5 py-1 bg-red-50 text-red-700 border border-red-200 rounded-full font-bold text-[10px]">Rejected</span>
+                                    {% else %}
+                                        <span class="px-2.5 py-1 bg-amber-50 text-amber-700 border border-amber-200 rounded-full font-bold text-[10px]">Pending Review</span>
+                                    {% endif %}
+                                </td>
+                                <td class="p-4 text-right">
+                                    <button type="button" onclick="openEnquiryModal('{{ enq.enquiry_id }}')" class="bg-gray-900 hover:bg-black text-white px-3 py-1.5 rounded-lg text-xs font-bold transition shadow-sm">
+                                        View Details
+                                    </button>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        {% else %}
+            <div class="bg-white border border-gray-200 rounded-3xl p-12 text-center text-gray-400 text-xs font-bold">
+                No service requests submitted yet.
+            </div>
+        {% endif %}
+    </div>
+
+    <!-- Service Request Detail Modals -->
+    {% for enq in service_enquiries %}
+    <div id="enqModal-{{ enq.enquiry_id }}" class="hidden fixed inset-0 z-50 overflow-y-auto bg-gray-900/60 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true">
+        <div class="bg-white rounded-3xl shadow-2xl max-w-lg w-full p-6 sm:p-8 relative border border-gray-100 my-8 space-y-4">
+            <button type="button" onclick="closeEnquiryModal('{{ enq.enquiry_id }}')" class="absolute top-4 right-4 text-gray-400 hover:text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-full w-9 h-9 flex items-center justify-center font-bold text-lg transition">
+                &times;
+            </button>
+
+            <div class="space-y-1 pr-8">
+                <span class="text-[10px] font-mono font-bold text-brand-primary">Request ID: #{{ enq.enquiry_id }}</span>
+                <h3 class="text-xl font-black text-gray-900">{{ enq.service_name_display }}</h3>
+                <p class="text-xs text-gray-500 font-medium">Category: {{ enq.category_name }}</p>
+            </div>
+
+            <div class="bg-gray-50 rounded-2xl p-4 space-y-3 text-xs text-gray-800">
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <span class="text-gray-400 font-bold block text-[10px] uppercase">Applicant Name</span>
+                        <span class="font-bold text-gray-900">{{ enq.full_name }}</span>
+                    </div>
+                    <div>
+                        <span class="text-gray-400 font-bold block text-[10px] uppercase">Mobile Number</span>
+                        <span class="font-bold text-gray-900">{{ enq.mobile_number }}</span>
+                    </div>
+                    <div>
+                        <span class="text-gray-400 font-bold block text-[10px] uppercase">Email Address</span>
+                        <span class="font-bold text-gray-900">{{ enq.email }}</span>
+                    </div>
+                    <div>
+                        <span class="text-gray-400 font-bold block text-[10px] uppercase">Company Name</span>
+                        <span class="font-bold text-gray-900">{{ enq.company_name|default:"N/A" }}</span>
+                    </div>
+                    <div>
+                        <span class="text-gray-400 font-bold block text-[10px] uppercase">Location</span>
+                        <span class="font-bold text-gray-900">{{ enq.city.name|default:enq.locality_name|default:"Not specified" }}</span>
+                    </div>
+                    <div>
+                        <span class="text-gray-400 font-bold block text-[10px] uppercase">Submission Date</span>
+                        <span class="font-bold text-gray-900">{{ enq.created_at|date:"M d, Y H:i" }}</span>
+                    </div>
+                </div>
+
+                <div class="pt-2 border-t border-gray-200">
+                    <span class="text-gray-400 font-bold block text-[10px] uppercase mb-1">Requirement / Description</span>
+                    <p class="font-medium text-gray-700 leading-relaxed bg-white p-3 rounded-xl border border-gray-200">{{ enq.requirement_description }}</p>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2 pt-2 border-t border-gray-200">
+                    <div>
+                        <span class="text-gray-400 font-bold block text-[10px] uppercase">Preferred Contact Method</span>
+                        <span class="font-bold text-gray-900">{{ enq.get_preferred_contact_method_display }}</span>
+                    </div>
+                    <div>
+                        <span class="text-gray-400 font-bold block text-[10px] uppercase">Preferred Contact Time</span>
+                        <span class="font-bold text-gray-900">{{ enq.get_preferred_contact_time_display }}</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-between pt-2">
+                <span class="text-xs font-bold text-gray-500">Status:
+                    {% if enq.status == 'COMPLETED' or enq.status == 'CONFIRMED' or enq.status == 'IN_PROGRESS' or enq.status == 'PROVIDER_ASSIGNED' %}
+                        <strong class="text-emerald-600">Approved</strong>
+                    {% elif enq.status == 'CANCELLED' or enq.status == 'CLOSED' %}
+                        <strong class="text-red-600">Rejected</strong>
+                    {% else %}
+                        <strong class="text-amber-600">Pending Review</strong>
+                    {% endif %}
+                </span>
+                <button type="button" onclick="closeEnquiryModal('{{ enq.enquiry_id }}')" class="bg-gray-900 hover:bg-black text-white px-4 py-2 rounded-xl text-xs font-bold transition">
+                    Close
+                </button>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
 </div>
 
 <script>
@@ -247,6 +394,22 @@ function validateFileSize(input) {
             alert(`Maximum allowed file size is 5 MB per file. File "${file.name}" is ${(file.size / (1024*1024)).toFixed(2)} MB.`);
             input.value = '';
         }
+    }
+}
+
+function openEnquiryModal(enqId) {
+    const modal = document.getElementById(`enqModal-${enqId}`);
+    if (modal) {
+        modal.classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+    }
+}
+
+function closeEnquiryModal(enqId) {
+    const modal = document.getElementById(`enqModal-${enqId}`);
+    if (modal) {
+        modal.classList.add('hidden');
+        document.body.style.overflow = '';
     }
 }
 </script>
