@@ -1,0 +1,158 @@
+{% extends 'admin_panel/base_admin.html' %}
+
+{% block title %}Review Service Provider: {{ provider.business_name }} | Admin Panel{% endblock %}
+
+{% block admin_content %}
+<div class="space-y-6 max-w-5xl mx-auto">
+    <div class="flex items-center justify-between">
+        <div>
+            <a href="{% url 'services:admin-service-provider-requests' %}" class="text-xs font-bold text-gray-500 hover:text-gray-900 transition flex items-center space-x-1">
+                <span>← Back to Service Provider Requests</span>
+            </a>
+            <h1 class="text-2xl font-black text-gray-900 mt-1">Service Provider Application Review</h1>
+            <p class="text-xs font-mono font-bold text-brand-primary">Provider ID: #{{ provider.provider_id }}</p>
+        </div>
+        <div>
+            {% if provider.approval_status == 'APPROVED' %}
+                <span class="px-4 py-2 bg-emerald-100 text-emerald-800 rounded-full font-extrabold text-xs">APPROVED</span>
+            {% elif provider.approval_status == 'REJECTED' %}
+                <span class="px-4 py-2 bg-red-100 text-red-800 rounded-full font-extrabold text-xs">REJECTED</span>
+            {% else %}
+                <span class="px-4 py-2 bg-amber-100 text-amber-800 rounded-full font-extrabold text-xs">PENDING REVIEW</span>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Application Details Card -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div class="md:col-span-2 bg-white rounded-2xl border border-gray-200 p-6 shadow-sm space-y-5">
+            <h2 class="text-sm font-extrabold text-gray-900 uppercase tracking-wider border-b pb-2">Business & Applicant Information</h2>
+
+            <div class="grid grid-cols-2 gap-4 text-xs">
+                <div>
+                    <span class="text-gray-400 font-bold block text-[10px] uppercase">Business Name</span>
+                    <span class="font-extrabold text-brand-primary text-sm">{{ provider.business_name }}</span>
+                </div>
+                <div>
+                    <span class="text-gray-400 font-bold block text-[10px] uppercase">Business Type</span>
+                    <span class="font-extrabold text-gray-900 text-sm">{{ provider.business_type }}</span>
+                </div>
+                <div>
+                    <span class="text-gray-400 font-bold block text-[10px] uppercase">Applicant Full Name</span>
+                    <span class="font-extrabold text-gray-900 text-sm">{{ provider.full_name }}</span>
+                </div>
+                <div>
+                    <span class="text-gray-400 font-bold block text-[10px] uppercase">Contact Number & Email</span>
+                    <span class="font-bold text-gray-800">{{ provider.mobile_number }} | {{ provider.email }}</span>
+                </div>
+                <div class="col-span-2">
+                    <span class="text-gray-400 font-bold block text-[10px] uppercase">Business Address</span>
+                    <span class="font-bold text-gray-800">{{ provider.business_address }}</span>
+                </div>
+                <div>
+                    <span class="text-gray-400 font-bold block text-[10px] uppercase">City, State & Pincode</span>
+                    <span class="font-bold text-gray-800">{{ provider.city.name|default:"N/A" }}, {{ provider.state.name|default:"N/A" }} - {{ provider.pincode|default:"N/A" }}</span>
+                </div>
+                <div>
+                    <span class="text-gray-400 font-bold block text-[10px] uppercase">Years of Experience</span>
+                    <span class="font-bold text-gray-800">{{ provider.years_of_experience }} Years</span>
+                </div>
+                <div class="col-span-2">
+                    <span class="text-gray-400 font-bold block text-[10px] uppercase">Services Offered</span>
+                    <span class="font-bold text-gray-900">{{ provider.services_offered_display }}</span>
+                </div>
+                {% if provider.business_description %}
+                <div class="col-span-2">
+                    <span class="text-gray-400 font-bold block text-[10px] uppercase">Business Description</span>
+                    <p class="text-gray-700 font-medium mt-0.5 leading-relaxed">{{ provider.business_description }}</p>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Quick Status & Metadata -->
+        <div class="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm space-y-4">
+            <h2 class="text-sm font-extrabold text-gray-900 uppercase tracking-wider border-b pb-2">Application Metadata</h2>
+            <div class="space-y-3 text-xs">
+                <div class="flex items-center justify-between">
+                    <span class="font-bold text-gray-600">Submission Date:</span>
+                    <span class="font-bold text-gray-900">{{ provider.created_at|date:"M d, Y H:i" }}</span>
+                </div>
+                <div class="flex items-center justify-between">
+                    <span class="font-bold text-gray-600">Working Days:</span>
+                    <span class="font-bold text-gray-900">{{ provider.working_days }}</span>
+                </div>
+                <div class="flex items-center justify-between">
+                    <span class="font-bold text-gray-600">Working Hours:</span>
+                    <span class="font-bold text-gray-900">{{ provider.working_hours }}</span>
+                </div>
+                {% if provider.website %}
+                <div class="flex items-center justify-between">
+                    <span class="font-bold text-gray-600">Website:</span>
+                    <a href="{{ provider.website }}" target="_blank" rel="noopener" class="font-bold text-brand-primary hover:underline truncate max-w-[150px]">{{ provider.website }}</a>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Uploaded Documents -->
+    <div class="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm space-y-4">
+        <h2 class="text-sm font-extrabold text-gray-900 uppercase tracking-wider">Submitted Verification Documents</h2>
+        <p class="text-xs text-gray-500">Inspect submitted business registration and professional certificates before approving.</p>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {% for doc in documents %}
+            <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50 flex flex-col justify-between space-y-3">
+                <div class="flex items-start justify-between">
+                    <div>
+                        <span class="text-[10px] font-extrabold text-brand-primary uppercase tracking-wider">Verification Document</span>
+                        <h3 class="text-xs font-bold text-gray-900 truncate max-w-xs">{{ doc.document_name|default:doc.file.name }}</h3>
+                        <p class="text-[10px] text-gray-400 font-medium">Uploaded: {{ doc.uploaded_at|date:"M d, Y H:i" }}</p>
+                    </div>
+                </div>
+
+                <div class="pt-2 border-t border-gray-200 flex items-center justify-between">
+                    <a href="{% url 'services:admin-download-service-provider-document' doc.id %}" target="_blank" class="bg-gray-900 hover:bg-black text-white px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center space-x-1">
+                        <span>🔍 Preview / Secure Download</span>
+                    </a>
+                </div>
+            </div>
+            {% empty %}
+            <div class="col-span-2 p-6 text-center text-gray-400 text-xs font-bold bg-gray-50 rounded-xl border border-dashed border-gray-200">
+                No verification documents were uploaded with this application.
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- Admin Decision & Action Form -->
+    <div class="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm space-y-4">
+        <h2 class="text-sm font-extrabold text-gray-900 uppercase tracking-wider">Admin Verification Decision</h2>
+
+        <form method="POST" class="space-y-4">
+            {% csrf_token %}
+
+            <div>
+                <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Internal Verification Notes (Private)</label>
+                <textarea name="internal_notes" rows="2" class="bg-gray-50 border border-gray-200 p-3 rounded-xl w-full text-xs font-bold text-gray-800 outline-none focus:border-brand-primary" placeholder="Enter internal notes regarding business verification...">{{ provider.internal_notes|default:"" }}</textarea>
+            </div>
+
+            <div>
+                <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Rejection Reason (Visible to Applicant if rejected)</label>
+                <textarea name="rejection_reason" rows="2" class="bg-gray-50 border border-gray-200 p-3 rounded-xl w-full text-xs font-bold text-gray-800 outline-none focus:border-brand-primary" placeholder="State reason if rejecting application...">{{ provider.rejection_reason|default:"" }}</textarea>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-3 pt-2">
+                <button type="submit" name="action" value="approve" class="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-3 rounded-xl font-bold text-xs transition shadow-sm" onclick="return confirm('Approve Service Provider Application?\n\nAre you sure you want to approve this service provider application?');">
+                    ✓ Approve Service Provider
+                </button>
+
+                <button type="submit" name="action" value="reject" class="bg-red-600 hover:bg-red-700 text-white px-5 py-3 rounded-xl font-bold text-xs transition shadow-sm" onclick="return confirm('Reject Service Provider Application?\n\nAre you sure you want to reject this application?');">
+                    ✕ Reject Application
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
